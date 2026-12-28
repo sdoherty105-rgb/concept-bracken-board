@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { projectTypes, windows } from "@/lib/content";
 
 type Values = {
@@ -34,6 +34,9 @@ function validate(v: Values): Errors {
   return e;
 }
 
+const subscribeNoop = () => () => {};
+const readQueryType = () => new URLSearchParams(window.location.search).get("type");
+
 type Props = {
   /** Read the starting project type from ?type= in the address. */
   fromQuery?: boolean;
@@ -49,19 +52,22 @@ export default function SiteVisitForm({ fromQuery = false }: Props) {
   const [errors, setErrors] = useState<Errors>({});
   const [pending, setPending] = useState(false);
   const [submitted, setSubmitted] = useState<Values | null>(null);
-  const [enhanced, setEnhanced] = useState(false);
+  // False during the server render and hydration, true once running in the browser.
+  const enhanced = useSyncExternalStore(subscribeNoop, () => true, () => false);
+  const queryType = useSyncExternalStore(subscribeNoop, readQueryType, () => null);
+  const [appliedQuery, setAppliedQuery] = useState(false);
   const successRef = useRef<HTMLDivElement>(null);
   const summaryRef = useRef<HTMLDivElement>(null);
   const timer = useRef<number | undefined>(undefined);
 
-  useEffect(() => {
-    setEnhanced(true);
-    if (fromQuery) {
-      const type = new URLSearchParams(window.location.search).get("type");
-      if (type && projectTypes.includes(type)) setValues((prev) => ({ ...prev, projectType: type }));
-    }
-    return () => window.clearTimeout(timer.current);
-  }, [fromQuery]);
+  // ?type= preselects the project type once, set during render when the value first appears
+  // (React's "adjust state while rendering" pattern).
+  if (fromQuery && queryType && !appliedQuery) {
+    setAppliedQuery(true);
+    if (projectTypes.includes(queryType)) setValues((prev) => ({ ...prev, projectType: queryType }));
+  }
+
+  useEffect(() => () => window.clearTimeout(timer.current), []);
 
   useEffect(() => {
     if (submitted) successRef.current?.focus();
